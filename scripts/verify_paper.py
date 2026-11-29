@@ -1,7 +1,7 @@
 """Executable verification of PAPER.md against code and archived experiment series.
 
 Run ``python scripts/verify_paper.py`` instead of re-reading the article: formulas
-(1)-(10), algorithm parameters, and published numbers are checked against the real
+(1)-(11), algorithm parameters, and published numbers are checked against the real
 ``tmem`` code, a tiny CPU Qwen3.5, the historical battery100 archive, and current
 core/RAG corpus batches. Prints a PASS/FAIL/SKIP table and exits non-zero on failure.
 CPU-only and offline.
@@ -80,7 +80,7 @@ def _cached_config():
 
 
 # --------------------------------------------------------------------- formulas
-@check("Формула (1): центрирование u_j=(e_j-c_{j-1})/||...||, c_0=0")
+@check("Формула (2): центрирование u_j=(e_j-c_{j-1})/||...||, c_0=0")
 def f1():
     torch.manual_seed(1)
     e1, e2, e3 = torch.randn(8), torch.randn(8), torch.randn(8)
@@ -105,7 +105,7 @@ def f1():
     return "c_{j-1}, c_0=0, запрос по текущему c, среднее включает upsert — совпадает с RagBank.add/_vec/retrieve"
 
 
-@check("Формула (2): косинус = скалярное произведение единичных векторов, top-4")
+@check("Формула (3): косинус = скалярное произведение единичных векторов, top-4")
 def f2():
     torch.manual_seed(2)
     bank = RagBank(8, centered=False, crit=2.0)
@@ -122,7 +122,7 @@ def f2():
     return "норма=1, sim=u·q, top-4 — совпадает с RagBank.retrieve (embeds @ probe)"
 
 
-@check("Формула (3): EMA a<-0.75a+0.25h (lambda=0.75, merge_k=0.25)")
+@check("Формула (4): EMA a<-0.75a+0.25h (lambda=0.75, merge_k=0.25)")
 def f3():
     m = Memory(8, size=4, merge_k=0.25)
     a, h = torch.randn(8), torch.randn(8)
@@ -131,7 +131,7 @@ def f3():
     return "lambda=1-merge_k=0.75 — совпадает с Memory._merge_slot"
 
 
-@check("Формула (5): K_m=R_K(W_K A) без RoPE, V_m=W_V A; память вне кэша")
+@check("Формулы (6)-(7): K/V-проекции слоя, разбиение на головы и конкатенация по токенам")
 def f4():
     from tmem.kvinject import KVMemoryAttention, install_kv_memory, uninstall_kv_memory
     model = _tiny_qwen35()
@@ -158,16 +158,20 @@ def f4():
     n = wrappers[0].stats["injected_slots"]
     assert n == 1, "один занятый слот должен быть извлечён"
     a, k, v = cap["a"], cap["k"], cap["v"]
+    assert a.k_proj.in_features == 64 and a.k_proj.out_features == 2 * a.head_dim
+    assert a.v_proj.in_features == 64 and a.v_proj.out_features == 2 * a.head_dim
     mem_k = a.k_norm(a.k_proj(A).view(1, n, -1, a.head_dim)).transpose(1, 2)
     mem_v = a.v_proj(A).view(1, n, -1, a.head_dim).transpose(1, 2)
+    assert mem_k.shape == mem_v.shape == (1, 2, n, a.head_dim), "n векторов на каждую из двух KV-голов"
+    assert k.shape == v.shape == (1, 2, ids.shape[1] + n, a.head_dim), "конкатенация по оси токенов"
     assert torch.allclose(k[..., -n:, :], mem_k.to(k.dtype), atol=1e-4), "K_m=k_norm(k_proj(A)), без RoPE"
     assert torch.allclose(v[..., -n:, :], mem_v.to(v.dtype), atol=1e-4), "V_m=v_proj(A)"
     assert cache_length(out.past_key_values) == ids.shape[1], "память не попала в последовательный кэш"
     uninstall_kv_memory(model)
-    return "K_m=k_norm(k_proj(A)) без RoPE, V_m=v_proj(A), кэш не растёт — подтверждено на крошечной Qwen3.5"
+    return "d->H_kv*d_k, K/V имеют форму (H_kv,s+n,d_k), кэш не растёт — подтверждено на крошечной Qwen3.5"
 
 
-@check("Формула (6): маска дополняется нулевыми столбцами; scaling=1/sqrt(d_k)")
+@check("Формула (8): маска дополняется нулевыми столбцами; scaling=1/sqrt(d_k)")
 def f5():
     from tmem.kvinject import _extend_mask
     mask = torch.full((1, 2, 3, 5), float("-inf"))
@@ -189,7 +193,7 @@ def f5():
     return "нулевые столбцы памяти, причинность сохранена, scaling=1/sqrt(d_k)"
 
 
-@check("Формула (7): recall-индикатор подстроки (contains), без учёта регистра")
+@check("Формула (9): recall-индикатор подстроки (contains), без учёта регистра")
 def f6():
     assert keyword_score("The cat is Simba", ["simba"]) == 1.0
     assert keyword_score("The cat is Barsik", ["simba"]) == 0.0
@@ -198,7 +202,7 @@ def f6():
     return "доля найденных строк; при |y_i|=1 — индикатор 0/1 (metrics.keyword_score)"
 
 
-@check("Формула (8): D=1-U/G по словесным триграммам")
+@check("Формула (10): D=1-U/G по словесным триграммам")
 def f7():
     assert repetition_rate("I I I I I I") == 0.75  # 4 триграммы, все одинаковы: 1-1/4
     assert repetition_rate("completely varied word sequence here") == 0.0
@@ -206,7 +210,7 @@ def f7():
     return "1-U/G по триграммам нижнего регистра — совпадает с semantic.repetition_rate"
 
 
-@check("Формула (9): A=sum средних длин кэша; S замеров на S токенов; L=8")
+@check("Формула (11): A=sum средних длин кэша; S замеров на S токенов; L=8")
 def f8():
     from tmem.generate import decode_causal
     from tmem.models import tiny_causal
@@ -231,7 +235,7 @@ def f8():
     return "S замеров на S токенов, среднее по слоям, L=8 (config)"
 
 
-@check("Формула (10): E_A=A_full/A_method; battery100 factor = 5.04")
+@check("Формула (11): E_A=A_full/A_method; battery100 factor = 5.04")
 def f9():
     q = RD.q35_all()
     factor = q["classic_kv_full"]["cache_slots"] / q["v4_rag_kv"]["cache_slots"]
@@ -309,7 +313,7 @@ def a_questions():
     return "отбрасываются реплики на «?»; перефраз с точкой сохраняется (видно в rag_stats)"
 
 
-@check("§2.3 эмбеддинг: mean hidden_states[-1] по токенам, <=128, изолированно")
+@check("Формула (1): эмбеддинг — mean скрытых состояний по токенам, <=128, изолированно")
 def a_embed():
     from tmem.models import tiny_causal
     bundle = tiny_causal(d_model=64, layers=2, seed=7)
@@ -354,7 +358,7 @@ def a_arch():
     return "config Qwen3.5-4B совпадает с §2.6"
 
 
-@check("Формула (4): dynamic gate cos>=0.5, 0..32 слотов")
+@check("Формула (5): dynamic gate cos>=0.5, 0..32 слотов")
 def f_dynamic_gate():
     from tmem.kvinject import install_kv_memory, uninstall_kv_memory
 
@@ -407,12 +411,13 @@ def n_numbers():
 @check("Текст статьи содержит актуальные числа и научные оговорки")
 def n_text():
     q = RD.q35_all()
-    text = "\n".join(p for _, ps in PT.sections(q) for p in ps) + PT.abstract(q)
+    text = "\n".join(p for _, ps in PT.sections(q) for p in ps) + PT.abstract(q) + PT.en_abstract(q)
     for needle in ("0,460", "0,410", "0,509", "0,711", "0,608", "0,489", "0,710",
                    "18,9", "27,7", "2,52", "31,92", "training-free", "MemDefrag",
                    "предложенный новый вариант", "паритет не доказан"):
         assert needle in text, f"в тексте статьи нет «{needle}»"
-    for bad in ("20 из 24", "наилучшую позицию среди компактных", "7900 XTX"):
+    for bad in ("20 из 24", "наилучшую позицию среди компактных", "7900 XTX",
+                "5/48", "4/48", "main-корпус остаётся незавершённым", "remains incomplete"):
         assert bad not in text, f"в тексте статьи остался устаревший текст «{bad}»"
     return "генератор содержит текущие числа, сильные/слабые стороны и ограничения"
 

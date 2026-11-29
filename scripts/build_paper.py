@@ -44,9 +44,9 @@ COMPETITOR_ROWS = [
 RUN_HEADERS = ["Серия", "Диалоги", "Назначение", "Валидность"]
 RUN_ROWS = [
     ["battery100", "1 × 107 ходов", "Предварительное сравнение 7 систем", "pre-fix; только исторический контекст"],
-    ["latent-v1", "4/12 × 100 ходов", "Mid-RAG, RAG±K/V, inject-only", "post-fix; пилот"],
-    ["full-core-v1", "5/48 × 100 ходов", "Конкуренты и k32 vs dynamic", "post-fix; основной срез"],
-    ["full-rag-v1", "4/48 × 100 ходов", "Last/mid/mean × raw/centered × ±K/V", "post-fix; основной срез"],
+    ["latent-v1", "4 × 100 ходов", "Mid-RAG, RAG±K/V, inject-only", "post-fix; пилот"],
+    ["full-core-v1", "5 × 100 ходов", "Конкуренты и k32 vs dynamic", "post-fix; основная серия"],
+    ["full-rag-v1", "4 × 100 ходов", "Last/mid/mean × raw/centered × ±K/V", "post-fix; основная серия"],
     ["Специальные тесты", "Малые серии", "TTL/gist, цель, нити, слепая оценка", "Диагностические; разные протоколы"],
 ]
 
@@ -188,8 +188,7 @@ def build_md(q: dict):
     core, rag, core_rows, rag_rows, hybrid_rows = _article_tables()
     lines = [
         f"# {PT.TITLE}", "",
-        f"*Научная статья · экспериментальный срез: core {len(core['records'])}/48, "
-        f"RAG {len(rag['records'])}/48 · {date.today().isoformat()}*", "",
+        f"*Научная статья · Qwen3.5-4B · {date.today().isoformat()}*", "",
         "## АННОТАЦИЯ", "", PT.abstract(q), "",
         f"**Ключевые слова:** {PT.KEYWORDS}", "",
         f"## {PT.EN_TITLE}", "", "**ABSTRACT**", "", PT.en_abstract(q), "",
@@ -331,6 +330,7 @@ def build_pdf(q: dict):
         table = Table([[image, Paragraph(f"({number})", formula_number_style)]],
                       colWidths=[available, 1.1 * cm], hAlign="CENTER")
         table.setStyle(TableStyle([
+            ("ALIGN", (0, 0), (0, 0), "CENTER"),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
             ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
@@ -369,8 +369,7 @@ def build_pdf(q: dict):
 
     story = [
         Paragraph(html.escape(PT.TITLE), title),
-        Paragraph(f"Научная статья · core {len(core['records'])}/48 · RAG {len(rag['records'])}/48 · "
-                  f"{date.today().isoformat()}", subtitle),
+        Paragraph(f"Научная статья · Qwen3.5-4B · {date.today().isoformat()}", subtitle),
         Paragraph("АННОТАЦИЯ", heading), Paragraph(html.escape(PT.abstract(q)), body),
         Paragraph(f"<b>Ключевые слова:</b> {html.escape(PT.KEYWORDS)}", body),
         Paragraph(html.escape(PT.EN_TITLE), heading), Paragraph("ABSTRACT", heading),
